@@ -1,37 +1,6 @@
-# Python virtual environments
-
-.venv/
-.venv-1/
-venv/
-env/
-
-# Environment variables and secrets
-
-.env
-.env.*
-
-# Python cache files
-
-**pycache**/
-*.py[cod]
-*$py.class
-
-# Log files
-
+﻿.venv/
+__pycache__/
+*.pyc
+*.db
 *.log
-
-# IDE settings
-
-.vscode/
-
-# Operating system files
-
-.DS_Store
-Thumbs.db
-desktop.ini
-
-
-# Distribution and build files
-build/
-dist/
-*.egg-info/
+.env
