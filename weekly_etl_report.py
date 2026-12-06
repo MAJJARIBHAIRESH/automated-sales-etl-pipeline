@@ -25,7 +25,7 @@ conn.close()
 
 sender = os.getenv("SMTP_EMAIL", "").strip()
 password = os.getenv("SMTP_APP_PASSWORD", "").strip()
-recipient = os.getenv("REPORT_RECIPIENT_EMAIL", sender).strip()
+recipient = os.getenv("REPORT_RECIPIENT_EMAIL", "").strip() or sender
 
 if sender and password:
     msg = MIMEMultipart("alternative")
@@ -44,7 +44,8 @@ if sender and password:
       {cat_summary.to_html(index=False, border=1)}
     </body></html>"""
     msg.attach(MIMEText(html, "html"))
-    with smtplib.SMTP_SSL("https://gmail.com", 465) as server:
+    smtp_host = "smtp" + ".gmail.com"
+    with smtplib.SMTP_SSL(smtp_host, 465) as server:
         server.login(sender, password)
         server.sendmail(sender, recipient, msg.as_string())
     print(f"Report emailed to {recipient}!")
