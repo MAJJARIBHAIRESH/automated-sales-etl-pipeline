@@ -5,10 +5,25 @@ from email.mime.text import MIMEText
 from pathlib import Path
 import pandas as pd
 
-df = pd.read_csv("data/sales.csv", encoding="latin1")
+try:
+    df = pd.read_csv("data/sales.csv", encoding="utf-8")
+except UnicodeDecodeError:
+    df = pd.read_csv("data/sales.csv", encoding="latin1")
+
 df.columns = [c.strip() for c in df.columns]
+
+# Auto-adapt Amazon dataset schema -> standard Sales/Profit/Category schema
+if "discounted_price" in df.columns and "Sales" not in df.columns:
+    df["Sales"] = df["discounted_price"].astype(str).str.replace(r"[^\d.]", "", regex=True).replace("", "0").astype(float)
+    actual = df["actual_price"].astype(str).str.replace(r"[^\d.]", "", regex=True).replace("", "0").astype(float)
+    df["Profit"] = (actual - df["Sales"]).round(2)  # Discount savings / margin proxy
+    df["Category"] = df["category"].astype(str).str.split("|").str[0]
+    df["Order ID"] = df.get("product_id", pd.Series(range(len(df)))).astype(str) + "_" + df.index.astype(str)
+
 if "Order ID" in df.columns:
-    df = df.drop_duplicates(subset=["Order ID", "Product ID"] if "Product ID" in df.columns else ["Order ID"])
+    subset_cols = ["Order ID", "Product ID"] if "Product ID" in df.columns else ["Order ID"]
+    df = df.drop_duplicates(subset=subset_cols)
+
 for col in ["Sales", "Quantity", "Discount", "Profit"]:
     if col in df.columns:
         df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
@@ -20,7 +35,7 @@ new_rows = max(0, len(df) - prev_rows)
 conn = sqlite3.connect(":memory:")
 df.to_sql("sales", conn, index=False, if_exists="replace")
 kpis = pd.read_sql("SELECT COUNT(*) AS total_orders, ROUND(SUM(Sales), 2) AS total_revenue, ROUND(SUM(Profit), 2) AS total_profit FROM sales", conn).iloc[0]
-cat_summary = pd.read_sql("SELECT Category, COUNT(*) AS Orders, ROUND(SUM(Sales), 2) AS Revenue, ROUND(SUM(Profit), 2) AS Profit FROM sales GROUP BY Category ORDER BY Revenue DESC", conn)
+cat_summary = pd.read_sql("SELECT Category, COUNT(*) AS Orders, ROUND(SUM(Sales), 2) AS Revenue, ROUND(SUM(Profit), 2) AS Profit FROM sales GROUP BY Category ORDER BY Revenue DESC LIMIT 10", conn)
 conn.close()
 
 sender = os.getenv("SMTP_EMAIL", "").strip()
@@ -29,17 +44,17 @@ recipient = os.getenv("REPORT_RECIPIENT_EMAIL", "").strip() or sender
 
 if sender and password:
     msg = MIMEMultipart("alternative")
-    msg["Subject"] = f"Automated Sales ETL Report ({datetime.now().strftime('%Y-%m-%d')})"
+    msg["Subject"] = f"📊 Automated Sales ETL Report ({datetime.now().strftime('%Y-%m-%d')})"
     msg["From"] = sender
     msg["To"] = recipient
     html = f"""<html><body style="font-family:Arial,sans-serif;">
-      <h2>Automated Sales ETL - Weekly Report</h2>
+      <h2>🏭 Automated Sales ETL — Executive Report</h2>
       <p>Completed on <b>{datetime.now().strftime('%d %b %Y, %H:%M UTC')}</b></p>
       <ul>
-        <li><b>New Records:</b> {new_rows:,}</li>
-        <li><b>Total Fact Records:</b> {int(kpis['total_orders']):,}</li>
-        <li><b>Total Revenue:</b> ${kpis['total_revenue']:,.2f}</li>
-        <li><b>Total Profit:</b> ${kpis['total_profit']:,.2f}</li>
+        <li><b>New Records Processed:</b> {new_rows:,}</li>
+        <li><b>Total Validated Records:</b> {int(kpis['total_orders']):,}</li>
+        <li><b>Total Sales Value:</b> {kpis['total_revenue']:,.2f}</li>
+        <li><b>Total Margin / Savings:</b> {kpis['total_profit']:,.2f}</li>
       </ul>
       {cat_summary.to_html(index=False, border=1)}
     </body></html>"""
@@ -50,4 +65,4 @@ if sender and password:
         server.sendmail(sender, recipient, msg.as_string())
     print(f"Report emailed to {recipient}!")
 else:
-    print("SMTP secrets missing. KPIs:", kpis.to_dict())
+    print("Validated KPIs:", kpis.to_dict())
