@@ -1,5 +1,4 @@
-﻿"""Automated Sales ETL & Email Reporter (runs on built-in data/sales.csv)."""
-import os, smtplib, sqlite3
+﻿import os, smtplib, sqlite3
 from datetime import datetime
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -30,14 +29,24 @@ recipient = os.getenv("REPORT_RECIPIENT_EMAIL", sender).strip()
 
 if sender and password:
     msg = MIMEMultipart("alternative")
-    msg["Subject"] = f"📊 Automated Sales ETL Report ({datetime.now().strftime('%Y-%m-%d')})"
+    msg["Subject"] = f"Automated Sales ETL Report ({datetime.now().strftime('%Y-%m-%d')})"
     msg["From"] = sender
     msg["To"] = recipient
-    html = f"<html><body style='font-family:Arial,sans-serif;'><h2>🏭 Automated Sales ETL — Weekly Report</h2><p>Completed on <b>{datetime.now().strftime('%d %b %Y, %H:%M UTC')}</b></p><ul><li><b>New Records:</b> {new_rows:,}</li><li><b>Total Fact Records:</b> {int(kpis['total_orders']):,}</li><li><b>Total Revenue:</b> ${kpis['total_revenue']:,.2f}</li><li><b>Total Profit:</b> ${kpis['total_profit']:,.2f}</li></ul>{cat_summary.to_html(index=False, border=1)}</body></html>"
+    html = f"""<html><body style="font-family:Arial,sans-serif;">
+      <h2>Automated Sales ETL - Weekly Report</h2>
+      <p>Completed on <b>{datetime.now().strftime('%d %b %Y, %H:%M UTC')}</b></p>
+      <ul>
+        <li><b>New Records:</b> {new_rows:,}</li>
+        <li><b>Total Fact Records:</b> {int(kpis['total_orders']):,}</li>
+        <li><b>Total Revenue:</b> ${kpis['total_revenue']:,.2f}</li>
+        <li><b>Total Profit:</b> ${kpis['total_profit']:,.2f}</li>
+      </ul>
+      {cat_summary.to_html(index=False, border=1)}
+    </body></html>"""
     msg.attach(MIMEText(html, "html"))
     with smtplib.SMTP_SSL("https://gmail.com", 465) as server:
         server.login(sender, password)
         server.sendmail(sender, recipient, msg.as_string())
     print(f"Report emailed to {recipient}!")
 else:
-    print("SMTP secrets not set yet. Validated KPIs:", kpis.to_dict())
+    print("SMTP secrets missing. KPIs:", kpis.to_dict())
