@@ -31,7 +31,7 @@ DB_PATH = Path("warehouse_demo.db")
 def run_etl_pipeline(incremental=True):
     t0 = time.perf_counter()
     src_file = "data/sales.csv" if Path("data/sales.csv").exists() else "data/cleaned_sales.csv"
-    df = pd.read_csv(src_file)
+    df = pd.read_csv(src_file, encoding="latin1")
     df.columns = [c.strip().lower().replace(" ", "_").replace("-", "_") for c in df.columns]
 
     conn = sqlite3.connect(DB_PATH)

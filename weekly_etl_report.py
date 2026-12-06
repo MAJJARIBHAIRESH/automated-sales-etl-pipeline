@@ -5,7 +5,7 @@ from email.mime.text import MIMEText
 from pathlib import Path
 import pandas as pd
 
-df = pd.read_csv("data/sales.csv")
+df = pd.read_csv("data/sales.csv", encoding="latin1")
 df.columns = [c.strip() for c in df.columns]
 if "Order ID" in df.columns:
     df = df.drop_duplicates(subset=["Order ID", "Product ID"] if "Product ID" in df.columns else ["Order ID"])
