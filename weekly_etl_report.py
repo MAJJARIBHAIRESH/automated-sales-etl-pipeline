@@ -11,18 +11,42 @@ except UnicodeDecodeError:
     df = pd.read_csv("data/sales.csv", encoding="latin1")
 
 df.columns = [c.strip() for c in df.columns]
+col_map = {c.lower(): c for c in df.columns}
 
-# Auto-adapt Amazon dataset schema -> standard Sales/Profit/Category schema
-if "discounted_price" in df.columns and "Sales" not in df.columns:
-    df["Sales"] = df["discounted_price"].astype(str).str.replace(r"[^\d.]", "", regex=True).replace("", "0").astype(float)
-    actual = df["actual_price"].astype(str).str.replace(r"[^\d.]", "", regex=True).replace("", "0").astype(float)
-    df["Profit"] = (actual - df["Sales"]).round(2)  # Discount savings / margin proxy
-    df["Category"] = df["category"].astype(str).str.split("|").str[0]
-    df["Order ID"] = df.get("product_id", pd.Series(range(len(df)))).astype(str) + "_" + df.index.astype(str)
+# 1. Normalize Sales / Revenue column
+if "Sales" not in df.columns:
+    for cand in ["discounted_price", "sales", "amount", "price", "revenue", "total"]:
+        if cand in col_map:
+            df["Sales"] = pd.to_numeric(df[col_map[cand]].astype(str).str.replace(r"[^\d.]", "", regex=True), errors="coerce").fillna(0)
+            break
+    else:
+        df["Sales"] = 0.0
 
+# 2. Normalize Profit / Savings column
+if "Profit" not in df.columns:
+    if "profit" in col_map:
+        df["Profit"] = pd.to_numeric(df[col_map["profit"]].astype(str).str.replace(r"[^\d.-]", "", regex=True), errors="coerce").fillna(0)
+    elif "actual_price" in col_map:
+        actual = pd.to_numeric(df[col_map["actual_price"]].astype(str).str.replace(r"[^\d.]", "", regex=True), errors="coerce").fillna(0)
+        df["Profit"] = (actual - df["Sales"]).round(2)
+    else:
+        df["Profit"] = 0.0
+
+# 3. Normalize Category column
+if "Category" not in df.columns:
+    for cand in ["category", "product_category", "department", "type"]:
+        if cand in col_map:
+            df["Category"] = df[col_map[cand]].astype(str).str.split("|").str[0].str.strip()
+            break
+    else:
+        df["Category"] = "General"
+
+# 4. Deduplicate safely
 if "Order ID" in df.columns:
     subset_cols = ["Order ID", "Product ID"] if "Product ID" in df.columns else ["Order ID"]
     df = df.drop_duplicates(subset=subset_cols)
+elif "product_id" in col_map:
+    df = df.drop_duplicates(subset=[col_map["product_id"]])
 
 for col in ["Sales", "Quantity", "Discount", "Profit"]:
     if col in df.columns:
@@ -44,17 +68,17 @@ recipient = os.getenv("REPORT_RECIPIENT_EMAIL", "").strip() or sender
 
 if sender and password:
     msg = MIMEMultipart("alternative")
-    msg["Subject"] = f"📊 Automated Sales ETL Report ({datetime.now().strftime('%Y-%m-%d')})"
+    msg["Subject"] = f"Automated Sales ETL Report ({datetime.now().strftime('%Y-%m-%d')})"
     msg["From"] = sender
     msg["To"] = recipient
     html = f"""<html><body style="font-family:Arial,sans-serif;">
-      <h2>🏭 Automated Sales ETL — Executive Report</h2>
+      <h2>Automated Sales ETL - Executive Report</h2>
       <p>Completed on <b>{datetime.now().strftime('%d %b %Y, %H:%M UTC')}</b></p>
       <ul>
         <li><b>New Records Processed:</b> {new_rows:,}</li>
         <li><b>Total Validated Records:</b> {int(kpis['total_orders']):,}</li>
         <li><b>Total Sales Value:</b> {kpis['total_revenue']:,.2f}</li>
-        <li><b>Total Margin / Savings:</b> {kpis['total_profit']:,.2f}</li>
+        <li><b>Total Margin / Profit:</b> {kpis['total_profit']:,.2f}</li>
       </ul>
       {cat_summary.to_html(index=False, border=1)}
     </body></html>"""
@@ -65,4 +89,4 @@ if sender and password:
         server.sendmail(sender, recipient, msg.as_string())
     print(f"Report emailed to {recipient}!")
 else:
-    print("Validated KPIs:", kpis.to_dict())
+    print("Local run succeeded! KPIs:", kpis.to_dict())
